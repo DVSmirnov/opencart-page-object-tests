@@ -1,18 +1,21 @@
-from selenium.webdriver import ActionChains
-from selenium.webdriver.common.by import By
+from urllib.parse import urljoin
 
 from selenium.common.exceptions import TimeoutException
-from selenium.webdriver.support.wait import WebDriverWait
+from selenium.webdriver import ActionChains
 from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.wait import WebDriverWait
+
+TIMEOUT = 10  # секунд на ожидание элемента
 
 
-
-class Basepage:
+class BasePage:
     def __init__(self, driver):
         self.driver = driver
 
-    def open(self, path):
-        self.driver.get(self.driver.base_url + path)
+    def open(self, path=""):
+        """Открывает страницу магазина: base_url + путь, без двойных слэшей."""
+        base = self.driver.base_url.rstrip("/") + "/"
+        self.driver.get(urljoin(base, path.lstrip("/")))
 
     def click(self, element):
         ActionChains(self.driver).move_to_element(element).pause(0.1).click().perform()
@@ -23,25 +26,46 @@ class Basepage:
         element.send_keys(value)
 
     def element(self, locator: tuple):
+        """Ждёт, пока элемент станет видимым, и возвращает его."""
         try:
-            return WebDriverWait(self.driver, 5).until(EC.visibility_of_element_located(locator))
+            return WebDriverWait(self.driver, TIMEOUT).until(
+                EC.visibility_of_element_located(locator)
+            )
         except TimeoutException:
-            raise AssertionError(f"Ожидание {locator} превысило мое терпение")
+            raise AssertionError(
+                f"Элемент {locator} не появился за {TIMEOUT} с "
+                f"на странице {self.driver.current_url}"
+            ) from None
 
     def elements(self, locator: tuple):
+        """Ждёт, пока элементы станут видимыми, и возвращает их список."""
         try:
-            return WebDriverWait(self.driver, 5).until(EC.visibility_of_element_located(locator))
+            return WebDriverWait(self.driver, TIMEOUT).until(
+                EC.visibility_of_all_elements_located(locator)
+            )
         except TimeoutException:
-            raise AssertionError(f"Ожидание {locator} превысило мое терпение")
+            raise AssertionError(
+                f"Элементы {locator} не появились за {TIMEOUT} с "
+                f"на странице {self.driver.current_url}"
+            ) from None
 
-    def product_name_varified(self, product_name):
-        return self.element((By.LINK_TEXT, product_name))
+    def wait_text(self, locator: tuple, expected: str):
+        """Ждёт, пока в элементе появится ожидаемый текст, и возвращает фактический текст.
 
-    def find_elements(self, locator: tuple):
+        Если текст не появился, ошибки здесь нет: возвращается то, что есть на странице,
+        чтобы assert в тесте показал реальное значение.
+        """
         try:
-            return WebDriverWait(self.driver, 5).until(EC.visibility_of_all_elements_located(locator))
+            WebDriverWait(self.driver, TIMEOUT).until(
+                EC.text_to_be_present_in_element(locator, expected)
+            )
         except TimeoutException:
-            raise AssertionError(f"Ожидание {locator} превысило мое терпение")
+            pass
+        return self.element(locator).text
 
-
-
+    def accept_alert(self):
+        """Ждёт окно подтверждения браузера и нажимает OK."""
+        try:
+            WebDriverWait(self.driver, TIMEOUT).until(EC.alert_is_present()).accept()
+        except TimeoutException:
+            raise AssertionError("Окно подтверждения не появилось") from None
